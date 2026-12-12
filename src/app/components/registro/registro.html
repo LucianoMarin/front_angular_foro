@@ -26,7 +26,7 @@
               }
             </div>
             <div class="mb-3">
-              <label class="form-label">Contrasena</label>
+              <label class="form-label">Contraseña</label>
               <input type="password" class="form-control" formControlName="password">
               @if (form.get('password')?.touched && form.get('password')?.errors) {
                 <ul class="text-danger small mt-1 mb-0">
@@ -42,7 +42,7 @@
               {{ cargando() ? 'Registrando...' : 'Registrarse' }}
             </button>
             <div class="text-center small">
-              <a routerLink="/login">Ya tienes cuenta? Inicia sesion</a>
+              <a routerLink="/login">¿Ya tienes cuenta? Inicia sesion</a>
             </div>
           </form>
         </div>

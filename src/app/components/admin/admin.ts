@@ -1,24 +1,142 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ForoService } from '../../service/foro';
+import { ForoService } from '../../service/foro.service';
+import { AuthService } from '../../service/auth.service';
+import { RouterModule } from '@angular/router';
+import { HttpClient } from '@angular/common/http';
+import { environment } from '../.././environments/environment';
+import { switchMap, of } from 'rxjs';
 
 @Component({
   selector: 'app-admin',
   standalone: true,
-  imports: [FormsModule],
+  imports: [CommonModule, FormsModule, RouterModule],
   templateUrl: './admin.html'
 })
-export class AdminComponent {
+export class AdminComponent implements OnInit {
   foroService = inject(ForoService);
+  auth = inject(AuthService);
+  http = inject(HttpClient);
+
   motivoSancion: { [id: number]: string } = {};
 
+  ngOnInit(): void {
+    if (!this.auth.esAdmin()) {
+      return;
+    }
+    this.foroService.cargarPublicaciones();
+  }
+
   banearPublicacion(pubId: number): void {
-    this.foroService.sancionarPublicacion(pubId, this.motivoSancion[pubId] || 'Incumplimiento de normas');
-    this.motivoSancion[pubId] = '';
+    const adminId = this.auth.getUsuarioId();
+    if (!adminId) return;
+
+    const motivo = (this.motivoSancion[pubId] || '').trim() || 'Incumplimiento de normas';
+
+    this.foroService.banearPublicacion(pubId, adminId, motivo).subscribe({
+      next: () => {
+        this.motivoSancion[pubId] = '';
+        this.foroService.cargarPublicaciones();
+      }
+    });
+  }
+
+  desbanearPublicacion(pubId: number): void {
+    this.http.put(`${environment.foroUrl}/publicaciones/${pubId}`, { estado: true }).pipe(
+      switchMap(() => {
+        return this.http.get<any[]>(`${environment.moderacionUrl}/moderacion`).pipe(
+          switchMap(sanciones => {
+            const sancion = sanciones.find(s => s.tipoObjetivo === 'PUBLICACION' && s.objetivoId === pubId && s.activa);
+            if (sancion && sancion.id) {
+              return this.http.delete(`${environment.moderacionUrl}/moderacion/${sancion.id}`, { responseType: 'text' });
+            }
+            return of(null);
+          })
+        );
+      })
+    ).subscribe({
+      next: () => {
+        this.foroService.cargarPublicaciones();
+      },
+      error: (err: any) => {
+        console.error('Error al restaurar:', err);
+        this.foroService.cargarPublicaciones();
+      }
+    });
+  }
+
+  eliminarPublicacion(pubId: number): void {
+    if (!confirm('¿Estás seguro de eliminar esta publicación permanentemente?')) return;
+
+    this.http.delete(`${environment.foroUrl}/publicaciones/${pubId}`).subscribe({
+      next: () => {
+        this.foroService.cargarPublicaciones();
+      },
+      error: (err: any) => {
+        console.warn('La publicación tiene comentarios. Eliminándolos primero...');
+        
+        const pub = this.foroService.publicaciones().find(p => p.id === pubId);
+        if (pub && pub.comentarios.length > 0) {
+          const deletes = pub.comentarios.map(c => 
+            this.http.delete(`${environment.foroUrl}/comentarios/${c.id}`).toPromise()
+          );
+          
+          Promise.all(deletes).then(() => {
+            this.http.delete(`${environment.foroUrl}/publicaciones/${pubId}`).subscribe({
+              next: () => this.foroService.cargarPublicaciones(),
+              error: (e: any) => console.error('Error final al eliminar:', e)
+            });
+          });
+        }
+      }
+    });
   }
 
   banearComentario(pubId: number, comId: number): void {
-    this.foroService.sancionarComentario(pubId, comId, this.motivoSancion[comId] || 'Comentario inapropiado');
-    this.motivoSancion[comId] = '';
+    const adminId = this.auth.getUsuarioId();
+    if (!adminId) return;
+
+    const motivo = (this.motivoSancion[comId] || '').trim() || 'Comentario inapropiado';
+
+    this.foroService.banearComentario(comId, adminId, motivo).subscribe({
+      next: () => {
+        this.motivoSancion[comId] = '';
+        this.foroService.cargarPublicaciones();
+      }
+    });
+  }
+
+  desbanearComentario(comId: number): void {
+    this.http.get<any[]>(`${environment.moderacionUrl}/moderacion`).pipe(
+      switchMap(sanciones => {
+        const sancion = sanciones.find(s => s.tipoObjetivo === 'COMENTARIO' && s.objetivoId === comId && s.activa);
+        if (sancion && sancion.id) {
+          return this.http.delete(`${environment.moderacionUrl}/moderacion/${sancion.id}`, { responseType: 'text' });
+        }
+        return of(null);
+      })
+    ).subscribe({
+      next: () => {
+        this.foroService.cargarPublicaciones();
+      },
+      error: (err: any) => {
+        console.error('Error al desbanear comentario:', err);
+        this.foroService.cargarPublicaciones();
+      }
+    });
+  }
+
+  eliminarComentario(comId: number): void {
+    if (confirm('¿Estás seguro de eliminar este comentario permanentemente?')) {
+      this.http.delete(`${environment.foroUrl}/comentarios/${comId}`).subscribe({
+        next: () => {
+          this.foroService.cargarPublicaciones();
+        },
+        error: (err: any) => {
+          console.error('Error al eliminar comentario:', err);
+        }
+      });
+    }
   }
 }

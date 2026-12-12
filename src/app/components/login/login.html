@@ -7,7 +7,7 @@
           @if (errorLogin) {
             <div class="alert alert-danger">{{ mensajeError }}</div>
           }
-          <form [formGroup]="form" (ngSubmit)="ingresar()">
+          <form [formGroup]="form">
             <div class="mb-3">
               <label class="form-label">Usuario</label>
               <input type="text" class="form-control" formControlName="usuario" placeholder="Ej: lmarin">
@@ -22,7 +22,7 @@
                 <small class="text-danger">La contrasena es obligatoria.</small>
               }
             </div>
-            <button class="btn btn-primary w-100 mb-2" [disabled]="form.invalid">Entrar</button>
+            <button type="button" class="btn btn-primary w-100 mb-2" (click)="ingresar()">Entrar</button>
             <div class="d-flex justify-content-between small">
               <a routerLink="/recuperar">Olvidaste tu contrasena</a>
               <a routerLink="/registro">Crear cuenta</a>

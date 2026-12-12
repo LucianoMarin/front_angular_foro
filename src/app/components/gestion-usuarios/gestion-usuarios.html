@@ -1,0 +1,71 @@
+<div class="container mt-5">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>Gestión de Usuarios</h2>
+    <a routerLink="/admin" class="btn btn-secondary">Volver al Panel</a>
+  </div>
+
+  @if (mensaje()) {
+    <div class="alert alert-info">{{ mensaje() }}</div>
+  }
+
+  @if (cargando()) {
+    <p class="text-center">Cargando usuarios...</p>
+  } @else {
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+          <thead class="table-dark">
+            <tr>
+              <th>ID</th>
+              <th>Usuario</th>
+              <th>Rol Actual</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (user of usuarios(); track user.id) {
+              <tr>
+                <td>{{ user.id }}</td>
+                <td>{{ user.usuario }}</td>
+                <td>
+                  <span class="badge" [class.bg-danger]="user.rol?.nombre?.includes('ADMIN')" 
+                        [class.bg-primary]="!user.rol?.nombre?.includes('ADMIN')">
+                    {{ user.rol?.nombre || 'SIN ROL' }}
+                  </span>
+                </td>
+                <td>
+                  <span class="badge" [class.bg-success]="user.intento < 3" 
+                        [class.bg-warning]="user.intento >= 3">
+                    {{ user.intento >= 3 ? 'Bloqueado' : 'Activo' }}
+                  </span>
+                </td>
+                <td>
+                  <div class="d-flex gap-2">
+                    <select class="form-select form-select-sm" style="width: 130px;"
+                      (change)="cambiarRol(user, $any($event.target).value)">
+                      <option value="" disabled selected>Cambiar Rol</option>
+                      <option value="ROL_ADMIN">Hacer Admin</option>
+                      <option value="ROL_NORMAL">Hacer Normal</option>
+                    </select>
+                    
+                    <button class="btn btn-sm" 
+                            [class.btn-success]="user.intento >= 3"
+                            [class.btn-warning]="user.intento < 3"
+                            (click)="cambiarEstado(user)">
+                      {{ user.intento >= 3 ? 'Desbloquear' : 'Bloquear' }}
+                    </button>
+
+                    <button class="btn btn-sm btn-outline-danger" (click)="eliminarUsuario(user.id)">
+                      Eliminar
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+</div>

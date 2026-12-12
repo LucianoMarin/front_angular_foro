@@ -1,7 +1,10 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { ForoService } from '../../service/foro';
+import { HttpClient } from '@angular/common/http';
+import { AuthService } from '../../service/auth.service';
+import { environment } from '../../environments/environment';
+import { CommonModule } from '@angular/common';
 
 function passwordSeguraValidator(control: AbstractControl): ValidationErrors | null {
   const valor: string = control.value || '';
@@ -19,14 +22,17 @@ function passwordSeguraValidator(control: AbstractControl): ValidationErrors | n
 @Component({
   selector: 'app-perfil',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [CommonModule, ReactiveFormsModule],
   templateUrl: './perfil.html'
 })
 export class PerfilComponent implements OnInit {
   fb = inject(FormBuilder);
-  foroService = inject(ForoService);
+  auth = inject(AuthService);
   router = inject(Router);
+  http = inject(HttpClient);
+
   guardado = false;
+  mensaje = '';
 
   form = this.fb.group({
     nombre: ['', [Validators.required, Validators.minLength(3)]],
@@ -34,16 +40,41 @@ export class PerfilComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    if (!this.foroService.usuarioActual) {
+    const u = this.auth.getUsuario();
+    if (!u) {
       this.router.navigate(['/login']);
       return;
     }
-    this.form.patchValue({ nombre: this.foroService.usuarioActual.nombre });
+    this.form.patchValue({ nombre: u.usuario });
   }
 
   guardar(): void {
     if (this.form.invalid) return;
-    this.foroService.actualizarPerfil(this.form.value.nombre!, this.form.value.password || '');
-    this.guardado = true;
+
+    const u = this.auth.getUsuario();
+    if (!u || u.id == null) {
+      this.mensaje = 'No hay usuario logueado.';
+      return;
+    }
+
+    const body: any = { usuario: this.form.value.nombre };
+    if (this.form.value.password) {
+      body.clave = this.form.value.password;
+    }
+
+    this.http.put(`${environment.usuariosUrl}/usuarios/${u.id}`, body).subscribe({
+      next: () => {
+        this.auth.setUsuario({
+          id: u.id,
+          usuario: this.form.value.nombre!,
+          rol: u.rol
+        });
+        this.guardado = true;
+        this.mensaje = 'Perfil actualizado.';
+      },
+      error: () => {
+        this.mensaje = 'No se pudo actualizar el perfil.';
+      }
+    });
   }
 }

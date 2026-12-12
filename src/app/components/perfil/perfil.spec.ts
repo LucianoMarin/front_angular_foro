@@ -1,7 +1,7 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { ForoService } from '../../service/foro';
+import { ForoService } from '../../service/foro.service';
 import { passwordSeguraValidator } from '../../validators/password.validator';
 
 @Component({

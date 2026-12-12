@@ -1,37 +1,52 @@
-<div class="container">
+<div class="container mt-5">
   <div class="row justify-content-center">
     <div class="col-12 col-md-8 col-lg-5">
-      <div class="card shadow p-4">
-        <h3 class="mb-3">Recuperar Contrasena</h3>
-        @if (mensaje) {
-          <div class="alert alert-info">{{ mensaje }}</div>
-        }
-        <form [formGroup]="form" (ngSubmit)="cambiar()">
-          <div class="mb-3">
-            <label class="form-label">Correo registrado</label>
-            <input type="email" class="form-control" formControlName="email">
-            @if (form.get('email')?.touched && form.get('email')?.invalid) {
-              <small class="text-danger">Ingresa un correo valido.</small>
-            }
+      <div class="card shadow border-0">
+        <div class="card-body p-5">
+          <div class="text-center mb-4">
+            <h3 class="fw-bold text-primary">Recuperar Acceso</h3>
+            <p class="text-muted small">Ingresa tu usuario y una nueva contraseña para restablecer tu cuenta.</p>
           </div>
-          <div class="mb-3">
-            <label class="form-label">Nueva contrasena</label>
-            <input type="password" class="form-control" formControlName="nuevaPassword">
-            @if (form.get('nuevaPassword')?.touched && form.get('nuevaPassword')?.errors) {
-              <ul class="text-danger small mt-1 mb-0">
-                @if (form.get('nuevaPassword')?.hasError('required')) { <li>Campo obligatorio</li> }
-                @if (form.get('nuevaPassword')?.hasError('minLongitud')) { <li>Minimo 8 caracteres</li> }
-                @if (form.get('nuevaPassword')?.hasError('maxLongitud')) { <li>Maximo 20 caracteres</li> }
-                @if (form.get('nuevaPassword')?.hasError('letrasYNumeros')) { <li>Debe incluir letras y numeros</li> }
-                @if (form.get('nuevaPassword')?.hasError('caracterEspecial')) { <li>Debe incluir un caracter especial</li> }
-              </ul>
-            }
-          </div>
-          <button class="btn btn-warning w-100 mb-2" [disabled]="form.invalid">Restablecer</button>
-          <div class="text-center small">
-            <a routerLink="/login">Volver al inicio de sesion</a>
-          </div>
-        </form>
+
+          @if (mensaje()) {
+            <div class="alert alert-info text-center shadow-sm">
+              {{ mensaje() }}
+            </div>
+          }
+
+          <form [formGroup]="form" (ngSubmit)="cambiar()">
+            <div class="mb-3">
+              <label class="form-label fw-semibold">Usuario</label>
+              <input type="text" class="form-control form-control-lg bg-light" formControlName="usuario" placeholder="Ej: lmarin">
+              @if (form.get('usuario')?.touched && form.get('usuario')?.invalid) {
+                <small class="text-danger">El nombre de usuario es obligatorio (min. 3 letras).</small>
+              }
+            </div>
+
+            <div class="mb-4">
+              <label class="form-label fw-semibold">Nueva Contraseña</label>
+              <input type="password" class="form-control form-control-lg bg-light" formControlName="nuevaPassword" placeholder="••••••••">
+              
+              @if (form.get('nuevaPassword')?.touched && form.get('nuevaPassword')?.errors) {
+                <ul class="text-danger small mt-1 mb-0">
+                  @if (form.get('nuevaPassword')?.hasError('required')) { <li>La contraseña es obligatoria</li> }
+                  @if (form.get('nuevaPassword')?.hasError('minLongitud')) { <li>Mínimo 8 caracteres</li> }
+                  @if (form.get('nuevaPassword')?.hasError('maxLongitud')) { <li>Máximo 20 caracteres</li> }
+                  @if (form.get('nuevaPassword')?.hasError('letrasYNumeros')) { <li>Debe incluir letras y números</li> }
+                  @if (form.get('nuevaPassword')?.hasError('caracterEspecial')) { <li>Debe incluir un carácter especial (!@#$...)</li> }
+                </ul>
+              }
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-lg w-100 mb-3 shadow-sm" [disabled]="form.invalid || cargando()">
+              {{ cargando() ? 'Actualizando...' : 'Restablecer Contraseña' }}
+            </button>
+            
+            <div class="text-center mt-3">
+              <a routerLink="/login" class="text-decoration-none fw-semibold">Volver al inicio de sesión</a>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   </div>

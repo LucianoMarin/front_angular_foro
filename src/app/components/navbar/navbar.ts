@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
-import { ForoService } from '../../service/foro';
+import { AuthService } from '../../service/auth.service';
 
 @Component({
   selector: 'app-navbar',
@@ -10,11 +10,11 @@ import { ForoService } from '../../service/foro';
   templateUrl: './navbar.html'
 })
 export class NavbarComponent {
-  foroService = inject(ForoService);
+  auth = inject(AuthService);
   router = inject(Router);
 
   salir(): void {
-    this.foroService.logout();
+    this.auth.logout();
     this.router.navigate(['/login']);
   }
 }

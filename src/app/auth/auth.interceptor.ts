@@ -1,19 +1,21 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { AuthService } from './auth.service';
+import { AuthService } from '../service/auth.service';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const authService = inject(AuthService);
-  const token = authService.getToken();
+  const auth = inject(AuthService);
+  const token = auth.getToken();
 
-  if (token) {
-    const clonedReq = req.clone({
-      setHeaders: {
-        Authorization: `Bearer ${token}`
-      }
+  const esApi = req.url.includes('/usuarios') 
+    || req.url.includes('/publicaciones')
+    || req.url.includes('/comentarios')
+    || req.url.includes('/moderacion');
+
+  if (token && esApi && !req.url.includes('/auth/login')) {
+    const cloned = req.clone({
+      setHeaders: { Authorization: `Bearer ${token}` }
     });
-    return next(clonedReq);
+    return next(cloned);
   }
-
   return next(req);
 };
