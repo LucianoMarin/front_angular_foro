@@ -1,0 +1,53 @@
+{
+  "generatedAt": "2026-12-13T03:50:00Z",
+  "generatedOnPlatform": "win32",
+  "projectType": "webapp",
+  "setup": [
+    {
+      "command": "npm",
+      "args": ["ci"],
+      "timeoutSeconds": 600
+    }
+  ],
+  "assertions": [
+    {
+      "name": "angular-production-build",
+      "kind": "process",
+      "command": "npm",
+      "args": ["run", "build"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "coverage-tests-pass",
+      "kind": "process",
+      "command": "npm",
+      "args": ["run", "test:coverage"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "coverage-html-and-lcov-exist",
+      "kind": "process",
+      "command": "node",
+      "args": [
+        "-e",
+        "const fs=require('node:fs'); fs.accessSync('coverage/foro/index.html'); fs.accessSync('coverage/foro/lcov.info')"
+      ],
+      "verificationMethod": "exit-code",
+      "expected": "0"
+    },
+    {
+      "name": "angular-dev-server-serves-home",
+      "kind": "http-probe",
+      "startCommand": "npm",
+      "startArgs": ["run", "start", "--", "--host", "127.0.0.1", "--port", "4200"],
+      "url": "http://127.0.0.1:4200/",
+      "verificationMethod": "http-status",
+      "expected": "200",
+      "timeoutSeconds": 120
+    }
+  ]
+}

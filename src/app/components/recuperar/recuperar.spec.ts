@@ -1,72 +1,103 @@
-import { Component, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
-import { environment } from '../.././environments/environment';
+import { of, throwError } from 'rxjs';
+import { environment } from '../../environments/environment';
+import { RecuperarComponent } from './recuperar';
 
-@Component({
-  selector: 'app-recuperar',
-  standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterModule],
-  templateUrl: './recuperar.html'
-})
-export class RecuperarComponent {
-  private fb = inject(FormBuilder);
-  private http = inject(HttpClient);
+describe('Recuperación de contraseña', () => {
+  let component: RecuperarComponent;
+  let fixture: ComponentFixture<RecuperarComponent>;
+  let http: { get: ReturnType<typeof vi.fn>; put: ReturnType<typeof vi.fn> };
 
-  mensaje = signal('');
-  cargando = signal(false);
+  beforeEach(async () => {
+    http = { get: vi.fn(), put: vi.fn() };
 
-  form = this.fb.group({
-    usuario: ['', [Validators.required, Validators.minLength(3)]],
-    nuevaPassword: ['', [Validators.required, Validators.minLength(8)]]
+    await TestBed.configureTestingModule({
+      imports: [RecuperarComponent],
+      providers: [{ provide: HttpClient, useValue: http }],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(RecuperarComponent);
+    component = fixture.componentInstance;
   });
 
-  cambiar(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
+  it('muestra el formulario vacío como inválido', () => {
+    expect(component).toBeTruthy();
+    expect(component.form.invalid).toBe(true);
+  });
+
+  it('marca los campos inválidos y no envía la solicitud', () => {
+    component.cambiar();
+
+    expect(component.form.controls.usuario.touched).toBe(true);
+    expect(component.form.controls.nuevaPassword.touched).toBe(true);
+    expect(http.get).not.toHaveBeenCalled();
+  });
+
+  it('informa cuando el usuario solicitado no existe', () => {
+    http.get.mockReturnValue(of([]));
+    component.form.setValue({ usuario: 'ana', nuevaPassword: 'Abcdef12!' });
+
+    component.cambiar();
+
+    expect(http.get).toHaveBeenCalledWith(`${environment.usuariosUrl}/usuarios`);
+    expect(component.mensaje()).toBe('El usuario ingresado no existe.');
+    expect(component.cargando()).toBe(false);
+    expect(http.put).not.toHaveBeenCalled();
+  });
+
+  it('informa si ocurre un error al cargar los usuarios', () => {
+    http.get.mockReturnValue(throwError(() => new Error('network')));
+    component.form.setValue({ usuario: 'ana', nuevaPassword: 'Abcdef12!' });
+
+    component.cambiar();
+
+    expect(component.mensaje()).toBe('Error al conectar con el servidor.');
+    expect(component.cargando()).toBe(false);
+  });
+
+  it('actualiza la contraseña del usuario encontrado', () => {
+    http.get.mockReturnValue(of([{ id: 8, usuario: 'ana', rol: 'USUARIO' }]));
+    http.put.mockReturnValue(of({}));
+    component.form.setValue({ usuario: 'ana', nuevaPassword: 'Abcdef12!' });
+
+    component.cambiar();
+
+    expect(http.put).toHaveBeenCalledWith(
+      `${environment.usuariosUrl}/usuarios/8`,
+      { id: 8, usuario: 'ana', rol: 'USUARIO', clave: 'Abcdef12!' },
+    );
+    expect(component.mensaje()).toContain('actualizada correctamente');
+    expect(component.cargando()).toBe(false);
+    expect(component.form.value).toEqual({ usuario: null, nuevaPassword: null });
+  });
+
+  it('informa si ocurre un error al actualizar la contraseña', () => {
+    http.get.mockReturnValue(of([{ id: 8, usuario: 'ana' }]));
+    http.put.mockReturnValue(throwError(() => new Error('failed')));
+    component.form.setValue({ usuario: 'ana', nuevaPassword: 'Abcdef12!' });
+
+    component.cambiar();
+
+    expect(component.mensaje()).toBe('No se pudo actualizar la contraseña. Intenta de nuevo.');
+    expect(component.cargando()).toBe(false);
+  });
+
+  it.each([
+    ['', ['required']],
+    ['Ab1!', ['minLongitud']],
+    ['12345678!', ['letrasYNumeros']],
+    ['Abcdefgh1', ['caracterEspecial']],
+    ['Abcdefgh123456789012!', ['maxLongitud']],
+    ['Abcdef12!', []],
+  ])('valida las nuevas contraseñas (%s)', (password, expectedErrors) => {
+    component.form.controls.nuevaPassword.setValue(password);
+
+    for (const error of expectedErrors) {
+      expect(component.form.controls.nuevaPassword.hasError(error)).toBe(true);
     }
-
-    this.cargando.set(true);
-    this.mensaje.set('');
-
-    const { usuario, nuevaPassword } = this.form.value;
-
-    // Buscamos al usuario por su nombre para obtener su ID
-    this.http.get<any[]>(`${environment.usuariosUrl}/usuarios`).subscribe({
-      next: (lista) => {
-        const encontrado = lista.find(u => u.usuario === usuario);
-        
-        if (!encontrado) {
-          this.cargando.set(false);
-          this.mensaje.set('El usuario ingresado no existe.');
-          return;
-        }
-
-        // Hacemos el PUT con la nueva clave
-        const body = {
-          ...encontrado,
-          clave: nuevaPassword
-        };
-
-        this.http.put(`${environment.usuariosUrl}/usuarios/${encontrado.id}`, body).subscribe({
-          next: () => {
-            this.cargando.set(false);
-            this.mensaje.set('Contraseña actualizada correctamente. Ya puedes iniciar sesión.');
-            this.form.reset();
-          },
-          error: () => {
-            this.cargando.set(false);
-            this.mensaje.set('No se pudo actualizar la contraseña. Intenta de nuevo.');
-          }
-        });
-      },
-      error: () => {
-        this.cargando.set(false);
-        this.mensaje.set('Error al conectar con el servidor.');
-      }
-    });
-  }
-}
+    if (expectedErrors.length === 0) {
+      expect(component.form.controls.nuevaPassword.valid).toBe(true);
+    }
+  });
+});
