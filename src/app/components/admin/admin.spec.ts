@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 import { AuthService } from '../../service/auth.service';
@@ -118,6 +118,27 @@ describe('Administración', () => {
 
     expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('API no disponible'));
     expect(foro.cargarPublicaciones).not.toHaveBeenCalled();
+  });
+
+  it('muestra detalles de errores HTTP y maneja respuestas sin mensaje', () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal('alert', alertSpy);
+    const errors: unknown[] = [
+      new HttpErrorResponse({ status: 403, error: 'Sin permisos' }),
+      new HttpErrorResponse({ status: 500, error: { message: 'Error del servidor' } }),
+      new HttpErrorResponse({ status: 500, error: {} }),
+      {},
+    ];
+
+    errors.forEach((error) => {
+      foro.banearPublicacion.mockReturnValue(throwError(() => error));
+      component.banearPublicacion(12);
+    });
+
+    expect(alertSpy).toHaveBeenNthCalledWith(1, expect.stringContaining('Sin permisos'));
+    expect(alertSpy).toHaveBeenNthCalledWith(2, expect.stringContaining('Error del servidor'));
+    expect(alertSpy).toHaveBeenNthCalledWith(3, expect.stringContaining('Http failure response'));
+    expect(alertSpy).toHaveBeenNthCalledWith(4, expect.stringContaining('Error desconocido'));
   });
 
   it('restaura una publicación y elimina su sanción activa', () => {
