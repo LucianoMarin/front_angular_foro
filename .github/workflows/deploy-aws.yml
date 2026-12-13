@@ -54,6 +54,127 @@ jobs:
           token: ${{ secrets.REPOSITORY_READ_TOKEN || github.token }}
           persist-credentials: false
 
+      - name: Verify SonarCloud token
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo "Configure SONAR_TOKEN in repository Actions secrets." >&2
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Test frontend with coverage
+        run: npm run test:coverage
+
+      - name: Enforce frontend line coverage above 80%
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import sys
+
+          records = [
+              line.split(",")
+              for line in pathlib.Path("coverage/foro/lcov.info").read_text().splitlines()
+              if line.startswith("DA:")
+          ]
+          total = len(records)
+          covered = sum(int(record[1]) > 0 for record in records)
+          percentage = 100 * covered / total if total else 0
+          print(f"Frontend line coverage: {percentage:.2f}% ({covered}/{total})")
+          if percentage <= 80:
+              sys.exit("Frontend line coverage must be greater than 80%.")
+          PY
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: |
+            micro_control_sesion/pom.xml
+            micro_moderacion/pom.xml
+            micro_temas_foro/pom.xml
+
+      - name: Test Java services and verify coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in micro_control_sesion micro_moderacion micro_temas_foro; do
+            echo "Testing $service"
+            mvn -B -f "$service/pom.xml" clean \
+              org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent \
+              test \
+              org.jacoco:jacoco-maven-plugin:0.8.12:report
+            python3 - "$service/target/site/jacoco/jacoco.xml" "$service" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          report_path, service = sys.argv[1:]
+          root = ET.parse(report_path).getroot()
+          counter = next(
+              (item for item in root.findall("counter") if item.get("type") == "LINE"),
+              None,
+          )
+          if counter is None:
+              sys.exit(f"{service}: JaCoCo report has no line coverage counter.")
+
+          covered = int(counter.get("covered", "0"))
+          missed = int(counter.get("missed", "0"))
+          total = covered + missed
+          percentage = 100 * covered / total if total else 0
+          print(f"{service} line coverage: {percentage:.2f}% ({covered}/{total})")
+          if percentage <= 80:
+              sys.exit(f"{service}: line coverage must be greater than 80%.")
+          PY
+          done
+
+      - name: Analyze frontend with SonarCloud
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectKey=LucianoMarin_front_angular_foro
+            -Dsonar.organization=lucianomarin
+            -Dsonar.host.url=https://sonarcloud.io
+            -Dsonar.javascript.lcov.reportPaths=coverage/foro/lcov.info
+            -Dsonar.qualitygate.wait=true
+
+      - name: Analyze Java services with SonarCloud
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$SONAR_TOKEN"
+          declare -A project_keys=(
+            [micro_control_sesion]=LucianoMarin_micro_control_sesion
+            [micro_moderacion]=LucianoMarin_micro_moderacion
+            [micro_temas_foro]=LucianoMarin_micro_temas_foro
+          )
+
+          for service in micro_control_sesion micro_moderacion micro_temas_foro; do
+            mvn -B -f "$service/pom.xml" \
+              org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar \
+              -Dsonar.projectKey="${project_keys[$service]}" \
+              -Dsonar.organization=lucianomarin \
+              -Dsonar.host.url=https://sonarcloud.io \
+              -Dsonar.token="$SONAR_TOKEN" \
+              -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \
+              -Dsonar.qualitygate.wait=true
+          done
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
