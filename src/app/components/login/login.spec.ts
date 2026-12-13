@@ -54,19 +54,17 @@ describe('Inicio de sesión', () => {
     expect(component.errorLogin).toBe(false);
   });
 
-  it('redirige después del inicio de sesión y recarga la página', async () => {
+  it('redirige después del inicio de sesión sin recargar la página', () => {
     const reload = vi.fn();
     vi.stubGlobal('window', { location: { reload } });
-    vi.useFakeTimers();
     auth.login.mockReturnValue(of({}));
     auth.getToken.mockReturnValue('jwt-token');
     component.form.setValue({ usuario: 'ana', password: 'secret' });
 
     component.ingresar();
-    await vi.advanceTimersByTimeAsync(100);
 
     expect(router.navigate).toHaveBeenCalledWith(['/foro']);
-    expect(reload).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('muestra los errores de autenticación', () => {

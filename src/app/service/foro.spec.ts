@@ -120,6 +120,22 @@ describe('Servicio del foro', () => {
     expect(service.publicaciones()[0].comentarios).toEqual([]);
   });
 
+  it('oculta una publicación si tiene una sanción activa aunque el backend aún la marque activa', () => {
+    service.cargarPublicaciones();
+
+    http.expectOne(`${environment.foroUrl}/publicaciones`).flush([
+      { id: 1, titulo: 'Tema', contenido: 'Texto', fechaPublicacion: '2026-01-01', estado: true, idUsuario: 10 },
+    ]);
+    http.expectOne(`${environment.foroUrl}/comentarios`).flush([]);
+    http.expectOne(`${environment.moderacionUrl}/moderacion`).flush([
+      { tipoObjetivo: 'PUBLICACION', objetivoId: 1, adminId: 4, motivo: 'Regla', activa: true },
+    ]);
+    http.expectOne(`${environment.usuariosUrl}/usuarios`).flush([]);
+
+    expect(service.publicaciones()[0].sancionada).toBe(true);
+    expect(service.publicaciones()[0].motivoSancion).toBe('Regla');
+  });
+
   it('registra un error cuando falla la solicitud de publicaciones', () => {
     service.cargarPublicaciones();
 

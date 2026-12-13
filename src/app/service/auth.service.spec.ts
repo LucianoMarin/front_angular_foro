@@ -27,10 +27,10 @@ describe('Servicio de autenticación', () => {
     expect(service.isLoggedIn()).toBe(false);
 
     service.setToken('jwt-token');
-    service.setUsuario({ id: 8, usuario: 'luciano', rol: 'ADMIN' });
+    service.setUsuario({ id: 8, usuario: 'luciano', rol: 'ROLE_ADMIN' });
 
     expect(service.getToken()).toBe('jwt-token');
-    expect(service.getUsuario()).toEqual({ id: 8, usuario: 'luciano', rol: 'ADMIN' });
+    expect(service.getUsuario()).toEqual({ id: 8, usuario: 'luciano', rol: 'ROLE_ADMIN' });
     expect(service.getUsuarioId()).toBe(8);
     expect(service.esAdmin()).toBe(true);
     expect(service.isLoggedIn()).toBe(true);
@@ -51,31 +51,42 @@ describe('Servicio de autenticación', () => {
     expect(service.getUsuario()).toEqual({ id: 8, usuario: 'lucho', rol: 'ADMIN' });
   });
 
-  it('obtiene el ID de usuario desde el endpoint de usuarios', () => {
-    service.login('luciano', 'password').subscribe();
+  it('espera a resolver la identidad antes de completar el inicio de sesión', () => {
+    let loginCompleted = false;
+    service.login('luciano', 'password').subscribe(() => {
+      loginCompleted = true;
+    });
     http.expectOne(`${environment.usuariosUrl}/auth/login`).flush({ token: 'jwt-token', rol: 'USUARIO' });
 
     const request = http.expectOne(`${environment.usuariosUrl}/usuarios`);
     expect(request.request.method).toBe('GET');
+    expect(loginCompleted).toBe(false);
     request.flush([{ id: 3, usuario: 'luciano' }]);
 
+    expect(loginCompleted).toBe(true);
     expect(service.getUsuario()).toEqual({ id: 3, usuario: 'luciano', rol: 'USUARIO' });
   });
 
-  it('no establece el usuario cuando la búsqueda no encuentra coincidencias', () => {
-    service.login('missing', 'password').subscribe();
+  it('rechaza el inicio de sesión y borra el token si no puede resolver la identidad', () => {
+    let message = '';
+    service.login('missing', 'password').subscribe({ error: (error: Error) => (message = error.message) });
     http.expectOne(`${environment.usuariosUrl}/auth/login`).flush({ token: 'jwt-token', rol: 'USUARIO' });
     http.expectOne(`${environment.usuariosUrl}/usuarios`).flush([{ id: 3, usuario: 'other' }]);
 
+    expect(message).toContain('No se pudo identificar al usuario');
     expect(service.getUsuario()).toBeNull();
+    expect(service.getToken()).toBeNull();
   });
 
-  it('guarda el usuario sin ID cuando falla la búsqueda de identidad', () => {
-    service.login('luciano', 'password').subscribe();
+  it('rechaza el inicio de sesión si falla la búsqueda de identidad', () => {
+    let message = '';
+    service.login('luciano', 'password').subscribe({ error: (error: Error) => (message = error.message) });
     http.expectOne(`${environment.usuariosUrl}/auth/login`).flush({ token: 'jwt-token', rol: 'USUARIO' });
     http.expectOne(`${environment.usuariosUrl}/usuarios`).error(new ProgressEvent('network error'));
 
-    expect(service.getUsuario()).toEqual({ id: null, usuario: 'luciano', rol: 'USUARIO' });
+    expect(message).toBe('No se pudo obtener la identidad del usuario.');
+    expect(service.getUsuario()).toBeNull();
+    expect(service.getToken()).toBeNull();
   });
 
   it('devuelve el error de inicio de sesión o un mensaje alternativo', () => {

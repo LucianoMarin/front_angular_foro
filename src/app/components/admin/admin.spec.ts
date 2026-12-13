@@ -92,10 +92,13 @@ describe('Administración', () => {
   });
 
   it('no sanciona una publicación si falta el ID del administrador', () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal('alert', alertSpy);
     auth.getUsuarioId.mockReturnValue(null);
 
     component.banearPublicacion(12);
 
+    expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('No se pudo identificar al administrador'));
     expect(foro.banearPublicacion).not.toHaveBeenCalled();
   });
 
@@ -165,12 +168,25 @@ describe('Administración', () => {
     expect(foro.cargarPublicaciones).toHaveBeenCalledOnce();
   });
 
-  it('actualiza las publicaciones si falla la solicitud para restaurarla', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('muestra el error si falla la solicitud para restaurar una publicación', () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal('alert', alertSpy);
     http.put.mockReturnValue(throwError(() => new Error('failed')));
 
     component.desbanearPublicacion(12);
 
+    expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('failed'));
+    expect(foro.cargarPublicaciones).toHaveBeenCalledOnce();
+  });
+
+  it('muestra el error si falla la solicitud para desbanear un comentario', () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal('alert', alertSpy);
+    http.get.mockReturnValue(throwError(() => new Error('moderación no disponible')));
+
+    component.desbanearComentario(7);
+
+    expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('moderación no disponible'));
     expect(foro.cargarPublicaciones).toHaveBeenCalledOnce();
   });
 

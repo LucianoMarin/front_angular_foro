@@ -98,7 +98,7 @@ export class ForoService {
             ...p,
             autorNombre: mapaUsuarios.get(p.idUsuario) || `Usuario ${p.idUsuario}`,
             categoria: cat,
-            sancionada: !p.estado,
+            sancionada: !p.estado || !!sancion,
             motivoSancion: sancion?.motivo,
             comentarios: (comsPorPub.get(p.id) || []).map<ComentarioView>(c => {
               const sancionC = sanCom.get(c.id);

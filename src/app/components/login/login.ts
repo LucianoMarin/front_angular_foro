@@ -37,11 +37,7 @@ export class LoginComponent {
     this.auth.login(usuario, password).subscribe({
       next: () => {
         if (this.auth.getToken()) {
-          this.router.navigate(['/foro']).then(() => {
-            setTimeout(() => {
-              window.location.reload();
-            }, 100);
-          });
+          this.router.navigate(['/foro']);
         }
       },
       error: (err: Error) => {

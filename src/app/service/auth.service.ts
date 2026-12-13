@@ -1,12 +1,24 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable, tap, catchError, throwError } from 'rxjs';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Observable, of, switchMap, map, catchError, throwError } from 'rxjs';
 import { environment } from '.././environments/environment';
 
 export interface UsuarioLogueado {
   id: number | null;
   usuario: string;
   rol: string;
+}
+
+interface UsuarioApi {
+  id: number;
+  usuario: string;
+}
+
+interface LoginResponse {
+  token: string;
+  rol: string;
+  id?: number;
+  usuario?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -37,7 +49,10 @@ export class AuthService {
   }
 
   esAdmin(): boolean {
-    return this.getUsuario()?.rol === 'ADMIN';
+    const rol = this.getUsuario()?.rol?.trim().toUpperCase();
+    return ['ADMIN', 'ROL_ADMIN', 'ROLE_ADMIN', 'ADMINISTRADOR', 'ROL_ADMINISTRADOR', 'ROLE_ADMINISTRADOR'].includes(
+      rol ?? ''
+    );
   }
 
   isLoggedIn(): boolean {
@@ -49,14 +64,15 @@ export class AuthService {
     localStorage.removeItem(this.USER_KEY);
   }
 
-  login(username: string, password: string): Observable<{ token: string; rol: string; id?: number; usuario?: string }> {
+  login(username: string, password: string): Observable<LoginResponse> {
     return this.http
-      .post<{ token: string; rol: string; id?: number; usuario?: string }>(
-        `${environment.usuariosUrl}/auth/login`,
-        { username, password }
-      )
+      .post<LoginResponse>(`${environment.usuariosUrl}/auth/login`, { username, password })
       .pipe(
-        tap(res => {
+        switchMap((res) => {
+          if (!res?.token) {
+            return throwError(() => new Error('El backend no devolvió un token'));
+          }
+
           this.setToken(res.token);
 
           if (res.id != null) {
@@ -65,28 +81,33 @@ export class AuthService {
               usuario: res.usuario ?? username,
               rol: res.rol
             });
-          } else {
-            this.resolverUsuarioPorNombre(username, res.rol);
+            return of(res);
           }
+
+          return this.http.get<UsuarioApi[]>(`${environment.usuariosUrl}/usuarios`).pipe(
+            map((usuarios) => {
+              const usuario = usuarios.find((candidate) => candidate.usuario === username);
+              if (!usuario) {
+                throw new Error('No se pudo identificar al usuario después del inicio de sesión.');
+              }
+
+              this.setUsuario({ id: usuario.id, usuario: usuario.usuario, rol: res.rol });
+              return res;
+            }),
+            catchError((err: unknown) => {
+              this.logout();
+              return throwError(() => err instanceof Error
+                ? err
+                : new Error('No se pudo obtener la identidad del usuario.'));
+            })
+          );
         }),
-        catchError((err) => {
-          const msg = err?.error?.error ?? 'Error de autenticación';
+        catchError((err: unknown) => {
+          const msg = err instanceof HttpErrorResponse
+            ? err.error?.error ?? err.error?.message ?? 'Error de autenticación'
+            : err instanceof Error ? err.message : 'Error de autenticación';
           return throwError(() => new Error(msg));
         })
       );
-  }
-
-  private resolverUsuarioPorNombre(username: string, rol: string): void {
-    this.http.get<any[]>(`${environment.usuariosUrl}/usuarios`).subscribe({
-      next: (lista) => {
-        const u = lista.find(x => x.usuario === username);
-        if (u) {
-          this.setUsuario({ id: u.id, usuario: u.usuario, rol });
-        }
-      },
-      error: () => {
-        this.setUsuario({ id: null, usuario: username, rol });
-      }
-    });
   }
 }

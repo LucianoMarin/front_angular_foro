@@ -10,7 +10,7 @@
           <a class="nav-link" routerLink="/foro">Categorias y Temas</a>
         </li>
         
-        @if (auth.getUsuario()?.rol === 'ROL_ADMIN' || auth.getUsuario()?.rol === 'ADMIN') {
+        @if (auth.esAdmin()) {
           <li class="nav-item">
             <a class="nav-link text-warning fw-bold" routerLink="/admin">Panel Moderacion</a>
           </li>

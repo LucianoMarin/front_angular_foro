@@ -1,7 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ForoService } from '../../service/foro.service';
+import { ForoService, SancionContenido } from '../../service/foro.service';
 import { AuthService } from '../../service/auth.service';
 import { RouterModule } from '@angular/router';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
@@ -29,8 +29,8 @@ export class AdminComponent implements OnInit {
   }
 
   banearPublicacion(pubId: number): void {
-    const adminId = this.auth.getUsuarioId();
-    if (!adminId) return;
+    const adminId = this.obtenerAdminId();
+    if (adminId === null) return;
 
     const motivo = (this.motivoSancion[pubId] || '').trim() || 'Incumplimiento de normas';
 
@@ -46,7 +46,7 @@ export class AdminComponent implements OnInit {
   desbanearPublicacion(pubId: number): void {
     this.http.put(`${environment.foroUrl}/publicaciones/${pubId}`, { estado: true }).pipe(
       switchMap(() => {
-        return this.http.get<any[]>(`${environment.moderacionUrl}/moderacion`).pipe(
+        return this.http.get<SancionContenido[]>(`${environment.moderacionUrl}/moderacion`).pipe(
           switchMap(sanciones => {
             const sancion = sanciones.find(s => s.tipoObjetivo === 'PUBLICACION' && s.objetivoId === pubId && s.activa);
             if (sancion && sancion.id) {
@@ -60,8 +60,8 @@ export class AdminComponent implements OnInit {
       next: () => {
         this.foroService.cargarPublicaciones();
       },
-      error: (err: any) => {
-        console.error('Error al restaurar:', err);
+      error: (err: unknown) => {
+        this.reportarErrorSancion('restaurar la publicación', err);
         this.foroService.cargarPublicaciones();
       }
     });
@@ -95,8 +95,8 @@ export class AdminComponent implements OnInit {
   }
 
   banearComentario(pubId: number, comId: number): void {
-    const adminId = this.auth.getUsuarioId();
-    if (!adminId) return;
+    const adminId = this.obtenerAdminId();
+    if (adminId === null) return;
 
     const motivo = (this.motivoSancion[comId] || '').trim() || 'Comentario inapropiado';
 
@@ -119,8 +119,16 @@ export class AdminComponent implements OnInit {
     alert(`No se pudo ${accion}: ${detalle}`);
   }
 
+  private obtenerAdminId(): number | null {
+    const adminId = this.auth.getUsuarioId();
+    if (adminId === null) {
+      alert('No se pudo identificar al administrador. Cierra sesión e inicia sesión nuevamente.');
+    }
+    return adminId;
+  }
+
   desbanearComentario(comId: number): void {
-    this.http.get<any[]>(`${environment.moderacionUrl}/moderacion`).pipe(
+    this.http.get<SancionContenido[]>(`${environment.moderacionUrl}/moderacion`).pipe(
       switchMap(sanciones => {
         const sancion = sanciones.find(s => s.tipoObjetivo === 'COMENTARIO' && s.objetivoId === comId && s.activa);
         if (sancion && sancion.id) {
@@ -132,8 +140,8 @@ export class AdminComponent implements OnInit {
       next: () => {
         this.foroService.cargarPublicaciones();
       },
-      error: (err: any) => {
-        console.error('Error al desbanear comentario:', err);
+      error: (err: unknown) => {
+        this.reportarErrorSancion('desbanear el comentario', err);
         this.foroService.cargarPublicaciones();
       }
     });
