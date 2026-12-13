@@ -12,9 +12,11 @@ Metadata:
 Parameters:
   VpcId:
     Type: AWS::EC2::VPC::Id
+    Default: vpc-07b330ba2bcac2d15
     Description: VPC that contains the selected public subnet.
   PublicSubnetId:
     Type: AWS::EC2::Subnet::Id
+    Default: subnet-0877f4c5cde93e8b8
     Description: Public subnet with a route to an Internet Gateway.
   InstanceType:
     Type: String
@@ -46,6 +48,7 @@ Parameters:
     Description: Existing instance profile when CreateInstanceRole is false (AWS Academy default).
   OracleCredentialsSecretArn:
     Type: String
+    Default: arn:aws:secretsmanager:us-east-1:994427952146:secret:ORACLE-DB-CREDENTIALS-LcCXc1
     AllowedPattern: '^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$'
     Description: Secret JSON containing DB_USERNAME and DB_PASSWORD.
   OracleServiceAlias:
@@ -57,87 +60,42 @@ Parameters:
     Type: String
     Default: front-angular-foro
     AllowedPattern: '^[a-z0-9]+(?:[._/-][a-z0-9]+)*$'
+    Description: Existing ECR repository containing the selected image tag.
   ControlSesionEcrRepositoryName:
     Type: String
     Default: micro-control-sesion
     AllowedPattern: '^[a-z0-9]+(?:[._/-][a-z0-9]+)*$'
+    Description: Existing ECR repository containing the selected image tag.
   ModeracionEcrRepositoryName:
     Type: String
     Default: micro-moderacion
     AllowedPattern: '^[a-z0-9]+(?:[._/-][a-z0-9]+)*$'
+    Description: Existing ECR repository containing the selected image tag.
   TemasForoEcrRepositoryName:
     Type: String
     Default: micro-temas-foro
     AllowedPattern: '^[a-z0-9]+(?:[._/-][a-z0-9]+)*$'
+    Description: Existing ECR repository containing the selected image tag.
   ImageTag:
     Type: String
     Default: latest
     AllowedPattern: '^[A-Za-z0-9_.-]{1,128}$'
+    Description: Tag already pushed to all four ECR repositories.
   OracleWalletBucketName:
     Type: String
-    Default: ''
-    AllowedPattern: '^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
-    Description: Existing private wallet bucket name; leave empty to create a bucket.
+    Default: front-angular-foro-build-994427952146
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+    Description: Existing private S3 bucket with the wallet object already uploaded.
   OracleWalletObjectKey:
     Type: String
+    Default: wallet/oracle-wallet.zip
     AllowedPattern: '^[A-Za-z0-9._/-]{1,1024}$'
-    Description: S3 object key for the Oracle wallet ZIP.
+    Description: S3 key for the Oracle wallet ZIP, which must be uploaded before deployment.
 
 Conditions:
   CreateEc2Role: !Equals [!Ref CreateInstanceRole, 'true']
-  CreateWalletBucket: !Equals [!Ref OracleWalletBucketName, '']
 
 Resources:
-  OracleWalletBucket:
-    Type: AWS::S3::Bucket
-    Condition: CreateWalletBucket
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Isolate the wallet in a generated private bucket without placing it in the template.
-        must:
-          - Keep wallet objects private, encrypted and retained on stack deletion.
-    Properties:
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
-      VersioningConfiguration:
-        Status: Enabled
-      OwnershipControls:
-        Rules:
-          - ObjectOwnership: BucketOwnerEnforced
-
-  OracleWalletBucketPolicy:
-    Type: AWS::S3::BucketPolicy
-    Condition: CreateWalletBucket
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: Require TLS when accessing the generated wallet bucket.
-        must:
-          - Deny non-TLS requests to the bucket and its objects.
-    Properties:
-      Bucket: !Ref OracleWalletBucket
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Sid: DenyInsecureTransport
-            Effect: Deny
-            Principal: '*'
-            Action: 's3:*'
-            Resource:
-              - !GetAtt OracleWalletBucket.Arn
-              - !Sub '${OracleWalletBucket.Arn}/*'
-            Condition:
-              Bool:
-                aws:SecureTransport: 'false'
-
   ForoAppSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -198,9 +156,7 @@ Resources:
                 Effect: Allow
                 Action:
                   - s3:GetObject
-                Resource: !Sub
-                  - arn:${AWS::Partition}:s3:::${WalletBucket}/${OracleWalletObjectKey}
-                  - WalletBucket: !If [CreateWalletBucket, !Ref OracleWalletBucket, !Ref OracleWalletBucketName]
+                Resource: !Sub arn:${AWS::Partition}:s3:::${OracleWalletBucketName}/${OracleWalletObjectKey}
 
   ForoAppInstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -298,7 +254,7 @@ Resources:
               JDBC_URL='jdbc:oracle:thin:@${OracleServiceAlias}'
 
               mkdir -p /opt/oracle/wallet
-              aws s3 cp 's3://${WalletBucket}/${WalletKey}' /tmp/oracle-wallet.zip
+              aws s3 cp 's3://${OracleWalletBucketName}/${OracleWalletObjectKey}' /tmp/oracle-wallet.zip
               unzip -oq /tmp/oracle-wallet.zip -d /opt/oracle/wallet
               test -s /opt/oracle/wallet/tnsnames.ora
 
@@ -314,6 +270,7 @@ Resources:
               docker run -d --name foro-control-sesion --restart unless-stopped \
                 -p 127.0.0.1:8081:8080 \
                 -e SERVER_PORT=8080 -e TNS_ADMIN=/opt/oracle/wallet \
+                -e SPRING_JPA_HIBERNATE_DDL_AUTO=none \
                 -e DB_URL="$JDBC_URL" -e DB_USERNAME="$DB_USERNAME" -e DB_PASSWORD="$DB_PASSWORD" \
                 -e SPRING_DATASOURCE_URL="$JDBC_URL" \
                 -e SPRING_DATASOURCE_USERNAME="$DB_USERNAME" \
@@ -323,6 +280,7 @@ Resources:
               docker run -d --name foro-moderacion --restart unless-stopped \
                 -p 127.0.0.1:8082:8080 \
                 -e SERVER_PORT=8080 -e TNS_ADMIN=/opt/oracle/wallet \
+                -e SPRING_JPA_HIBERNATE_DDL_AUTO=none \
                 -e DB_URL="$JDBC_URL" -e DB_USERNAME="$DB_USERNAME" -e DB_PASSWORD="$DB_PASSWORD" \
                 -e SPRING_DATASOURCE_URL="$JDBC_URL" \
                 -e SPRING_DATASOURCE_USERNAME="$DB_USERNAME" \
@@ -332,6 +290,7 @@ Resources:
               docker run -d --name foro-temas --restart unless-stopped \
                 -p 127.0.0.1:8083:8080 \
                 -e SERVER_PORT=8080 -e TNS_ADMIN=/opt/oracle/wallet \
+                -e SPRING_JPA_HIBERNATE_DDL_AUTO=none \
                 -e DB_URL="$JDBC_URL" -e DB_USERNAME="$DB_USERNAME" -e DB_PASSWORD="$DB_PASSWORD" \
                 -e SPRING_DATASOURCE_URL="$JDBC_URL" \
                 -e SPRING_DATASOURCE_USERNAME="$DB_USERNAME" \
@@ -340,8 +299,6 @@ Resources:
                 "$ECR/${TemasRepo}:${ImageTag}"
             - SecretArn: !Ref OracleCredentialsSecretArn
               OracleServiceAlias: !Ref OracleServiceAlias
-              WalletBucket: !If [CreateWalletBucket, !Ref OracleWalletBucket, !Ref OracleWalletBucketName]
-              WalletKey: !Ref OracleWalletObjectKey
               ImageTag: !Ref ImageTag
               ControlSesionRepo: !Ref ControlSesionEcrRepositoryName
               ModeracionRepo: !Ref ModeracionEcrRepositoryName
@@ -366,8 +323,8 @@ Outputs:
     Description: Forum frontend URL; HTTP only.
     Value: !Sub http://${ForoAppInstance.PublicIp}/
   WalletBucketName:
-    Description: Upload the Oracle wallet ZIP here and set ORACLE_WALLET_S3_BUCKET to this value.
-    Value: !If [CreateWalletBucket, !Ref OracleWalletBucket, !Ref OracleWalletBucketName]
+    Description: Private S3 bucket containing the Oracle wallet.
+    Value: !Ref OracleWalletBucketName
   WalletObjectKey:
     Description: Set ORACLE_WALLET_S3_KEY to this value.
     Value: !Ref OracleWalletObjectKey
