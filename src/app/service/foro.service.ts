@@ -62,7 +62,12 @@ export class ForoService {
     forkJoin({
       pubs: this.http.get<PublicacionBackend[]>(`${environment.foroUrl}/publicaciones`),
       coms: this.http.get<ComentarioBackend[]>(`${environment.foroUrl}/comentarios`).pipe(catchError(() => of([]))),
-      sanciones: this.http.get<SancionContenido[]>(`${environment.moderacionUrl}/moderacion`).pipe(catchError(() => of([]))),
+      sanciones: this.http.get<SancionContenido[]>(`${environment.moderacionUrl}/moderacion`).pipe(
+        catchError((err) => {
+          console.error('No se pudieron cargar las sanciones de moderación:', err);
+          return of([]);
+        })
+      ),
       usuarios: this.http.get<any[]>(`${environment.usuariosUrl}/usuarios`).pipe(catchError(() => of([])))
     }).pipe(
       map(({ pubs, coms, sanciones, usuarios }) => {

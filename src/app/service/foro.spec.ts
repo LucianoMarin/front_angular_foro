@@ -22,6 +22,7 @@ describe('Servicio del foro', () => {
   afterEach(() => {
     http.verify();
     sessionStorage.clear();
+    vi.restoreAllMocks();
   });
 
   it('inicia con la lista de publicaciones vacía', () => {
@@ -98,6 +99,25 @@ describe('Servicio del foro', () => {
     expect(service.publicaciones()).toEqual([]);
     expect(service.error()).toBeNull();
     expect(service.cargando()).toBe(false);
+  });
+
+  it('registra errores al cargar sanciones y mantiene las publicaciones visibles', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    service.cargarPublicaciones();
+
+    http.expectOne(`${environment.foroUrl}/publicaciones`).flush([
+      { id: 1, titulo: 'Tema', contenido: 'Texto', fechaPublicacion: '2026-01-01', estado: true, idUsuario: 10 },
+    ]);
+    http.expectOne(`${environment.foroUrl}/comentarios`).flush([]);
+    http.expectOne(`${environment.moderacionUrl}/moderacion`).error(new ProgressEvent('network error'));
+    http.expectOne(`${environment.usuariosUrl}/usuarios`).flush([]);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'No se pudieron cargar las sanciones de moderación:',
+      expect.anything()
+    );
+    expect(service.publicaciones()).toHaveLength(1);
+    expect(service.publicaciones()[0].comentarios).toEqual([]);
   });
 
   it('registra un error cuando falla la solicitud de publicaciones', () => {

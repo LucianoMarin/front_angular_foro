@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ForoService } from '../../service/foro.service';
 import { AuthService } from '../../service/auth.service';
 import { RouterModule } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { environment } from '../.././environments/environment';
 import { switchMap, of } from 'rxjs';
 
@@ -38,7 +38,8 @@ export class AdminComponent implements OnInit {
       next: () => {
         this.motivoSancion[pubId] = '';
         this.foroService.cargarPublicaciones();
-      }
+      },
+      error: (err: unknown) => this.reportarErrorSancion('sancionar la publicación', err)
     });
   }
 
@@ -103,8 +104,19 @@ export class AdminComponent implements OnInit {
       next: () => {
         this.motivoSancion[comId] = '';
         this.foroService.cargarPublicaciones();
-      }
+      },
+      error: (err: unknown) => this.reportarErrorSancion('sancionar el comentario', err)
     });
+  }
+
+  private reportarErrorSancion(accion: string, err: unknown): void {
+    console.error(`Error al ${accion}:`, err);
+
+    const detalle = err instanceof HttpErrorResponse
+      ? (typeof err.error === 'string' ? err.error : err.error?.message || err.message)
+      : err instanceof Error ? err.message : 'Error desconocido';
+
+    alert(`No se pudo ${accion}: ${detalle}`);
   }
 
   desbanearComentario(comId: number): void {

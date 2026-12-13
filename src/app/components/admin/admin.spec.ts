@@ -109,6 +109,17 @@ describe('Administración', () => {
     expect(foro.cargarPublicaciones).toHaveBeenCalledOnce();
   });
 
+  it('informa si falla el baneo de una publicación', () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal('alert', alertSpy);
+    foro.banearPublicacion.mockReturnValue(throwError(() => new Error('API no disponible')));
+
+    component.banearPublicacion(12);
+
+    expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('API no disponible'));
+    expect(foro.cargarPublicaciones).not.toHaveBeenCalled();
+  });
+
   it('restaura una publicación y elimina su sanción activa', () => {
     http.put.mockReturnValue(of({}));
     http.get.mockReturnValue(of([
@@ -203,6 +214,17 @@ describe('Administración', () => {
     expect(foro.banearComentario).toHaveBeenCalledWith(7, 4, 'Motivo');
     expect(component.motivoSancion[7]).toBe('');
     expect(foro.cargarPublicaciones).toHaveBeenCalledOnce();
+  });
+
+  it('informa si falla el baneo de un comentario', () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal('alert', alertSpy);
+    foro.banearComentario.mockReturnValue(throwError(() => new Error('API no disponible')));
+
+    component.banearComentario(12, 7);
+
+    expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('API no disponible'));
+    expect(foro.cargarPublicaciones).not.toHaveBeenCalled();
   });
 
   it('restaura un comentario y elimina su sanción activa', () => {

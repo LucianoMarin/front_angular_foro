@@ -4,16 +4,18 @@ const path = require('path');
 const apiUrl = (process.env.API_URL || '').replace(/\/$/, '');
 
 if (!apiUrl) {
-  console.log('API_URL is not set. The frontend will build with an empty API URL.');
+  console.log('API_URL is not set. Backend-backed features will be unavailable.');
 } else if (!/^https:\/\//i.test(apiUrl)) {
   console.error('API_URL must be an HTTPS URL.');
   process.exit(1);
 }
 
-const file = path.join(__dirname, '..', 'src', 'environments', 'environment.prod.ts');
+const file = path.join(__dirname, '..', 'src', 'app', 'environments', 'environment.prod.ts');
 const content = `export const environment = {
   production: true,
-  apiUrl: ${JSON.stringify(apiUrl)}
+  usuariosUrl: ${JSON.stringify(apiUrl)},
+  moderacionUrl: ${JSON.stringify(apiUrl)},
+  foroUrl: ${JSON.stringify(apiUrl)}
 };
 `;
 
