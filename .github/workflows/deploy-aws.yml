@@ -1,0 +1,265 @@
+name: Build and deploy forum to AWS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-foro-production
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AWS_REGION: us-east-1
+
+    steps:
+      - name: Checkout frontend repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Checkout control-session service
+        uses: actions/checkout@v4
+        with:
+          repository: LucianoMarin/micro_control_sesion
+          ref: main
+          path: micro_control_sesion
+          token: ${{ secrets.REPOSITORY_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Checkout moderation service
+        uses: actions/checkout@v4
+        with:
+          repository: LucianoMarin/micro_moderacion
+          ref: main
+          path: micro_moderacion
+          token: ${{ secrets.REPOSITORY_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Checkout forum-topics service
+        uses: actions/checkout@v4
+        with:
+          repository: LucianoMarin/micro_temas_foro
+          ref: main
+          path: micro_temas_foro
+          token: ${{ secrets.REPOSITORY_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Capture frontend revision
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/front-angular-foro:${{ steps.source.outputs.sha }}
+            ${{ steps.ecr.outputs.registry }}/front-angular-foro:latest
+
+      - name: Build and push control-session service
+        uses: docker/build-push-action@v6
+        with:
+          context: ./micro_control_sesion
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/micro-control-sesion:${{ steps.source.outputs.sha }}
+            ${{ steps.ecr.outputs.registry }}/micro-control-sesion:latest
+
+      - name: Build and push moderation service
+        uses: docker/build-push-action@v6
+        with:
+          context: ./micro_moderacion
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/micro-moderacion:${{ steps.source.outputs.sha }}
+            ${{ steps.ecr.outputs.registry }}/micro-moderacion:latest
+
+      - name: Build and push forum-topics service
+        uses: docker/build-push-action@v6
+        with:
+          context: ./micro_temas_foro
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/micro-temas-foro:${{ steps.source.outputs.sha }}
+            ${{ steps.ecr.outputs.registry }}/micro-temas-foro:latest
+
+      - name: Find running forum EC2 instance
+        id: instance
+        shell: bash
+        run: |
+          mapfile -t instances < <(
+            aws ec2 describe-instances \
+              --filters \
+                "Name=tag:Application,Values=foro-app" \
+                "Name=instance-state-name,Values=running" \
+              --query 'Reservations[].Instances[].InstanceId' \
+              --output text | tr '\t' '\n' | sed '/^$/d'
+          )
+          if [[ "${#instances[@]}" -ne 1 ]]; then
+            echo "Expected exactly one running EC2 instance tagged Application=foro-app."
+            exit 1
+          fi
+          echo "instance_id=${instances[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy containers through Systems Manager
+        id: deploy
+        shell: bash
+        env:
+          INSTANCE_ID: ${{ steps.instance.outputs.instance_id }}
+        run: |
+          script_file="$(mktemp)"
+          trap 'rm -f "$script_file"' EXIT
+
+          cat > "$script_file" <<'REMOTE'
+          set -eu
+          REGION='us-east-1'
+          ECR='${{ steps.ecr.outputs.registry }}'
+          IMAGE_TAG='${{ steps.source.outputs.sha }}'
+          FRONTEND_REPO='front-angular-foro'
+          CONTROL_REPO='micro-control-sesion'
+          MODERATION_REPO='micro-moderacion'
+          TOPICS_REPO='micro-temas-foro'
+          SECRET_ID='arn:aws:secretsmanager:us-east-1:994427952146:secret:ORACLE-DB-CREDENTIALS-LcCXc1'
+
+          test -s /opt/oracle/wallet/tnsnames.ora
+          aws ecr get-login-password --region "$REGION" |
+            docker login --username AWS --password-stdin "$ECR"
+
+          SECRET_JSON="$(aws secretsmanager get-secret-value \
+            --region "$REGION" \
+            --secret-id "$SECRET_ID" \
+            --query SecretString \
+            --output text)"
+          DB_USERNAME="$(printf '%s' "$SECRET_JSON" | jq -er '.DB_USERNAME')"
+          DB_PASSWORD="$(printf '%s' "$SECRET_JSON" | jq -er '.DB_PASSWORD')"
+          unset SECRET_JSON
+          test -n "$DB_USERNAME"
+          test -n "$DB_PASSWORD"
+          JDBC_URL='jdbc:oracle:thin:@fullstackiii_tp'
+
+          docker pull "$ECR/$FRONTEND_REPO:$IMAGE_TAG"
+          docker pull "$ECR/$CONTROL_REPO:$IMAGE_TAG"
+          docker pull "$ECR/$MODERATION_REPO:$IMAGE_TAG"
+          docker pull "$ECR/$TOPICS_REPO:$IMAGE_TAG"
+
+          docker rm -f frontend foro-control-sesion foro-moderacion foro-temas 2>/dev/null || true
+          docker run -d --name frontend --restart unless-stopped \
+            -p 127.0.0.1:4000:80 \
+            "$ECR/$FRONTEND_REPO:$IMAGE_TAG"
+          docker run -d --name foro-control-sesion --restart unless-stopped \
+            -p 127.0.0.1:8081:8080 \
+            -e SERVER_PORT=8080 -e TNS_ADMIN=/opt/oracle/wallet \
+            -e SPRING_JPA_HIBERNATE_DDL_AUTO=none \
+            -e DB_URL="$JDBC_URL" -e DB_USERNAME="$DB_USERNAME" -e DB_PASSWORD="$DB_PASSWORD" \
+            -e SPRING_DATASOURCE_URL="$JDBC_URL" \
+            -e SPRING_DATASOURCE_USERNAME="$DB_USERNAME" \
+            -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
+            -v /opt/oracle/wallet:/opt/oracle/wallet:ro \
+            "$ECR/$CONTROL_REPO:$IMAGE_TAG"
+          docker run -d --name foro-moderacion --restart unless-stopped \
+            -p 127.0.0.1:8082:8080 \
+            -e SERVER_PORT=8080 -e TNS_ADMIN=/opt/oracle/wallet \
+            -e SPRING_JPA_HIBERNATE_DDL_AUTO=none \
+            -e DB_URL="$JDBC_URL" -e DB_USERNAME="$DB_USERNAME" -e DB_PASSWORD="$DB_PASSWORD" \
+            -e SPRING_DATASOURCE_URL="$JDBC_URL" \
+            -e SPRING_DATASOURCE_USERNAME="$DB_USERNAME" \
+            -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
+            -v /opt/oracle/wallet:/opt/oracle/wallet:ro \
+            "$ECR/$MODERATION_REPO:$IMAGE_TAG"
+          docker run -d --name foro-temas --restart unless-stopped \
+            -p 127.0.0.1:8083:8080 \
+            -e SERVER_PORT=8080 -e TNS_ADMIN=/opt/oracle/wallet \
+            -e SPRING_JPA_HIBERNATE_DDL_AUTO=none \
+            -e DB_URL="$JDBC_URL" -e DB_USERNAME="$DB_USERNAME" -e DB_PASSWORD="$DB_PASSWORD" \
+            -e SPRING_DATASOURCE_URL="$JDBC_URL" \
+            -e SPRING_DATASOURCE_USERNAME="$DB_USERNAME" \
+            -e SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
+            -v /opt/oracle/wallet:/opt/oracle/wallet:ro \
+            "$ECR/$TOPICS_REPO:$IMAGE_TAG"
+          REMOTE
+
+          parameters="$(jq -cn --rawfile command "$script_file" '{commands: [$command]}')"
+          command_id="$(aws ssm send-command \
+            --document-name AWS-RunShellScript \
+            --instance-ids "$INSTANCE_ID" \
+            --parameters "$parameters" \
+            --query 'Command.CommandId' \
+            --output text)"
+          echo "command_id=$command_id" >> "$GITHUB_OUTPUT"
+
+          status='Pending'
+          for attempt in $(seq 1 60); do
+            status="$(aws ssm get-command-invocation \
+              --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" \
+              --query 'Status' \
+              --output text 2>/dev/null || true)"
+            case "$status" in
+              Success) break ;;
+              Failed|TimedOut|Cancelled|DeliveryTimedOut|ExecutionTimedOut|Undeliverable|Terminated)
+                echo "Deployment command failed with status: $status"
+                exit 1
+                ;;
+              *) sleep 5 ;;
+            esac
+          done
+          if [[ "$status" != 'Success' ]]; then
+            echo "Deployment did not finish successfully; final status: $status"
+            exit 1
+          fi
+
+      - name: Verify deployed routes
+        shell: bash
+        env:
+          INSTANCE_ID: ${{ steps.instance.outputs.instance_id }}
+        run: |
+          public_ip="$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query 'Reservations[0].Instances[0].PublicIpAddress' \
+            --output text)"
+          if [[ -z "$public_ip" || "$public_ip" == 'None' ]]; then
+            echo "The target EC2 instance has no public IP address."
+            exit 1
+          fi
+
+          for path in / /usuarios /moderacion /publicaciones /comentarios; do
+            ready=false
+            for attempt in $(seq 1 36); do
+              if curl --fail --silent --output /dev/null "http://$public_ip$path"; then
+                ready=true
+                break
+              fi
+              sleep 5
+            done
+            if [[ "$ready" != true ]]; then
+              echo "Health check failed for $path."
+              exit 1
+            fi
+          done
+          echo "Frontend and API routes are responding."
