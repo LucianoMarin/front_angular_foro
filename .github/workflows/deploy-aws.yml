@@ -145,7 +145,7 @@ jobs:
           CONTROL_REPO='micro-control-sesion'
           MODERATION_REPO='micro-moderacion'
           TOPICS_REPO='micro-temas-foro'
-          SECRET_ID='arn:aws:secretsmanager:us-east-1:994427952146:secret:ORACLE-DB-CREDENTIALS-LcCXc1'
+          SECRET_ID='ORACLE-DB-CREDENTIALS'
 
           test -s /opt/oracle/wallet/tnsnames.ora
           aws ecr get-login-password --region "$REGION" |
