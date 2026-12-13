@@ -64,20 +64,6 @@ jobs:
             exit 1
           fi
 
-      - name: Verify frontend API URL
-        shell: bash
-        env:
-          API_URL: ${{ vars.API_URL }}
-        run: |
-          if [[ -z "$API_URL" ]]; then
-            echo "Configure the API_URL repository variable with the public HTTPS API base URL." >&2
-            exit 1
-          fi
-          if [[ ! "$API_URL" =~ ^https:// ]]; then
-            echo "API_URL must be an HTTPS URL." >&2
-            exit 1
-          fi
-
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -198,6 +184,37 @@ jobs:
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: Find running forum EC2 instance
+        id: instance
+        shell: bash
+        run: |
+          mapfile -t instances < <(
+            aws ec2 describe-instances \
+              --filters \
+                "Name=tag:Application,Values=foro-app" \
+                "Name=instance-state-name,Values=running" \
+              --query 'Reservations[].Instances[].InstanceId' \
+              --output text | tr '\t' '\n' | sed '/^$/d'
+          )
+          if [[ "${#instances[@]}" -ne 1 ]]; then
+            echo "Expected exactly one running EC2 instance tagged Application=foro-app."
+            exit 1
+          fi
+
+          instance_id="${instances[0]}"
+          public_ip="$(aws ec2 describe-instances \
+            --instance-ids "$instance_id" \
+            --query 'Reservations[0].Instances[0].PublicIpAddress' \
+            --output text)"
+          if [[ -z "$public_ip" || "$public_ip" == 'None' ]]; then
+            echo "The target EC2 instance has no public IP address."
+            exit 1
+          fi
+
+          echo "instance_id=$instance_id" >> "$GITHUB_OUTPUT"
+          echo "public_ip=$public_ip" >> "$GITHUB_OUTPUT"
+          echo "api_url=http://$public_ip" >> "$GITHUB_OUTPUT"
+
       - name: Capture frontend revision
         id: source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -214,7 +231,7 @@ jobs:
         with:
           context: .
           build-args: |
-            API_URL=${{ vars.API_URL }}
+            API_URL=${{ steps.instance.outputs.api_url }}
           push: true
           tags: |
             ${{ steps.ecr.outputs.registry }}/front-angular-foro:${{ steps.source.outputs.sha }}
@@ -246,24 +263,6 @@ jobs:
           tags: |
             ${{ steps.ecr.outputs.registry }}/micro-temas-foro:${{ steps.source.outputs.sha }}
             ${{ steps.ecr.outputs.registry }}/micro-temas-foro:latest
-
-      - name: Find running forum EC2 instance
-        id: instance
-        shell: bash
-        run: |
-          mapfile -t instances < <(
-            aws ec2 describe-instances \
-              --filters \
-                "Name=tag:Application,Values=foro-app" \
-                "Name=instance-state-name,Values=running" \
-              --query 'Reservations[].Instances[].InstanceId' \
-              --output text | tr '\t' '\n' | sed '/^$/d'
-          )
-          if [[ "${#instances[@]}" -ne 1 ]]; then
-            echo "Expected exactly one running EC2 instance tagged Application=foro-app."
-            exit 1
-          fi
-          echo "instance_id=${instances[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Deploy containers through Systems Manager
         id: deploy

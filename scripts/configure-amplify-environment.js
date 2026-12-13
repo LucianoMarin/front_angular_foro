@@ -5,8 +5,8 @@ const apiUrl = (process.env.API_URL || '').replace(/\/$/, '');
 
 if (!apiUrl) {
   console.log('API_URL is not set. Backend-backed features will be unavailable.');
-} else if (!/^https:\/\//i.test(apiUrl)) {
-  console.error('API_URL must be an HTTPS URL.');
+} else if (!/^https?:\/\//i.test(apiUrl)) {
+  console.error('API_URL must be an HTTP or HTTPS URL.');
   process.exit(1);
 }
 
